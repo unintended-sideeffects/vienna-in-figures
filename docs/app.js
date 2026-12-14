@@ -2,20 +2,19 @@
 (() => {
   "use strict";
 
-  const STYLES = {
-    "3d": "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
-    "2d": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-  };
+  // A light basemap in both views: "white = nobody lives here" only reads
+  // correctly when white is also the colour of the empty map around it.
+  const STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
   const CAMERA = {
     "3d": { pitch: 52, bearing: -18 },
     "2d": { pitch: 0, bearing: 0 },
   };
 
-  // One-hue sequential blue ramp (dataviz reference palette, steps 700 → 100).
-  // On the dark 3D surface low values recede into the dark; on the light 2D
-  // surface the same ramp runs the other way so low values recede into white.
-  const BLUE = ["#0e3d7e", "#1757ac", "#2370cd", "#338ced", "#6aabf1", "#9dc8f7", "#cce3fd"];
-  const RAMPS = { "3d": BLUE, "2d": [...BLUE].reverse() };
+  // Single-hue sequential red, white → dark red. White is reserved for zero
+  // residents; the ten red classes split the populated areas into deciles.
+  const ZERO_COLOR = "#ffffff";
+  const REDS = ["#fff0eb", "#fed9cc", "#fcbba1", "#fc9e80", "#fb7d5d",
+                "#f6553c", "#e32f27", "#c3161b", "#9e0d14", "#67000d"];
 
   const LEVELS = {
     zaehlbezirke: { file: "data/zaehlbezirke.json", label: "Zählbezirk", height: 3000 },
@@ -38,10 +37,10 @@
     const raw = await (await fetch(LEVELS[level].file)).json();
     let items, years;
     if (level === "raster") {
-      years = [raw.year];
-      items = raw.cells.map(([lon, lat, n], i) => ({
+      years = raw.years;
+      items = raw.cells.map(([lon, lat, ...pop], i) => ({
         id: i, name: `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° O`, position: [lon, lat],
-        area: 0.01, pop: [n], density: [n * 100],
+        area: 0.01, pop, density: pop.map((n) => n * 100),
       }));
     } else {
       years = raw.years;
@@ -55,14 +54,17 @@
     }
     // Fixed colour/height domain across all years so the timeline is comparable.
     const all = items.flatMap((d) => d.density).filter((v) => v > 0).sort((a, b) => a - b);
-    const vmax = niceCeil(all[Math.floor(all.length * 0.99)] || 1);
-    return (cache[level] = { items, years, vmax, date: raw.date });
+    const q = (p) => all[Math.min(all.length - 1, Math.floor(all.length * p))] || 1;
+    const vmax = niceRound(q(0.99), Math.ceil);
+    // class breaks at the deciles of all populated areas over all years
+    const breaks = [...new Set(Array.from({ length: REDS.length - 1 }, (_, i) => niceRound(q((i + 1) / REDS.length))))];
+    return (cache[level] = { items, years, vmax, breaks });
   }
 
-  function niceCeil(v) {
-    const mag = 10 ** Math.floor(Math.log10(v));
-    for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (v <= m * mag) return m * mag;
-    return 10 * mag;
+  // round to two significant digits so legend labels stay short
+  function niceRound(v, fn = Math.round) {
+    const mag = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1);
+    return fn(v / mag) * mag;
   }
 
   // --------------------------------------------------------------- color
@@ -70,19 +72,20 @@
     const n = parseInt(h.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
-  // sqrt scale: densities are right-skewed, sqrt keeps the low end readable
-  const scaleT = (v, vmax) => Math.sqrt(Math.max(0, Math.min(1, v / vmax)));
-  function colorAt(t, ramp) {
-    const x = t * (ramp.length - 1);
-    const i = Math.min(ramp.length - 2, Math.floor(x));
-    const a = hexToRgb(ramp[i]), b = hexToRgb(ramp[i + 1]), f = x - i;
-    return [0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * f));
+  const REDS_RGB = REDS.map(hexToRgb);
+  const ZERO_RGB = hexToRgb(ZERO_COLOR);
+  function classOf(v, breaks) {
+    let i = 0;
+    while (i < breaks.length && v >= breaks[i]) i++;
+    // fewer breaks than colours (ties): spread classes over the whole ramp
+    return Math.round((i * (REDS.length - 1)) / breaks.length);
   }
+  const colorFor = (v, breaks) => (v > 0 ? REDS_RGB[classOf(v, breaks)] : ZERO_RGB);
 
   // ----------------------------------------------------------------- map
   const map = new maplibregl.Map({
     container: "map",
-    style: STYLES["3d"],
+    style: STYLE,
     center: [16.3725, 48.2085],
     zoom: 10.6,
     ...CAMERA["3d"],
@@ -95,18 +98,13 @@
   map.addControl(overlay);
 
   function buildLayers(d) {
-    const ramp = RAMPS[state.view];
     const is3d = state.view === "3d";
     const yi = Math.min(state.yearIdx, d.years.length - 1);
     const H = LEVELS[state.level].height;
-    const fill = (it) => {
-      const v = it.density[yi];
-      if (!(v > 0)) return is3d ? [40, 40, 40, 120] : [235, 235, 235, 160];
-      return [...colorAt(scaleT(v, d.vmax), ramp), is3d ? 235 : 215];
-    };
-    const triggers = { getFillColor: [state.view, yi], getElevation: [yi] };
+    const fill = (it) => [...colorFor(it.density[yi], d.breaks), 240];
+    const triggers = { getFillColor: [yi], getElevation: [yi] };
     const transitions = { getElevation: 500, getFillColor: 500 };
-    const hl = is3d ? [255, 200, 80, 255] : [255, 140, 0, 230];
+    const hl = [20, 110, 210, 230]; // blue: stands apart from every red class
 
     const layers = [];
     if (state.level === "raster") {
@@ -118,6 +116,8 @@
         radius: 50 * Math.SQRT2,
         coverage: 0.86,
         extruded: is3d,
+        // high ambient light keeps the side faces close to the class colour
+        material: { ambient: 0.75, diffuse: 0.35, shininess: 8, specularColor: [30, 30, 30] },
         getPosition: (it) => it.position,
         getElevation: (it) => it.density[yi],
         elevationScale: H / d.vmax,
@@ -136,7 +136,7 @@
         wireframe: false,
         filled: true,
         stroked: !is3d,
-        getLineColor: [255, 255, 255, 200],
+        getLineColor: [120, 120, 120, 90],
         lineWidthMinPixels: 0.5,
         getElevation: (f) => f.properties.density[yi],
         elevationScale: H / d.vmax,
@@ -146,7 +146,7 @@
         highlightColor: hl,
         updateTriggers: { getFillColor: triggers.getFillColor, getElevation: triggers.getElevation },
         transitions,
-        material: { ambient: 0.45, diffuse: 0.6, shininess: 24, specularColor: [60, 64, 70] },
+        material: { ambient: 0.55, diffuse: 0.55, shininess: 16, specularColor: [40, 40, 40] },
       }));
     }
     if (bezirke) {
@@ -155,9 +155,8 @@
         data: bezirke,
         filled: false,
         stroked: true,
-        getLineColor: is3d ? [255, 255, 255, 70] : [40, 40, 40, 140],
-        lineWidthMinPixels: is3d ? 1 : 1.2,
-        updateTriggers: { getLineColor: [state.view] },
+        getLineColor: [60, 60, 60, 150],
+        lineWidthMinPixels: 1.2,
       }));
     }
     return layers;
@@ -184,20 +183,22 @@
     slider.value = single ? 1 : state.yearIdx;
     yearLabel.textContent = d.years[state.yearIdx];
     $("#timeline").classList.toggle("disabled", single);
-    yearNote.textContent = single ? "Für diese Ebene ist nur der Stand 1.1.2026 öffentlich verfügbar." : "";
+    // uneven gaps between years (e.g. 2016, 2017, 2019, 2026) are named outright
+    yearNote.textContent = single ? "Nur ein Stichtag verfügbar."
+      : d.years.length <= 8 ? `Verfügbar: ${d.years.join(" · ")}` : `${d.years[0]}–${d.years.at(-1)}, jährlich`;
   }
 
   function renderLegend(d) {
-    const ramp = RAMPS[state.view];
-    const stops = Array.from({ length: 21 }, (_, i) => {
-      const t = i / 20;
-      return `rgb(${colorAt(t, ramp).join(",")}) ${t * 100}%`;
-    });
-    $("#ramp").style.background = `linear-gradient(90deg, ${stops.join(",")})`;
-    // tick positions follow the sqrt scale
-    const ticks = [0, d.vmax / 4, d.vmax].map((v, i, a) =>
-      `<span style="left:${scaleT(v, d.vmax) * 100}%">${fmt.format(v)}${i === a.length - 1 ? "+" : ""}</span>`);
-    $("#ticks").innerHTML = ticks.join("");
+    const swatch = (rgb) => `<i style="background:rgb(${rgb.join(",")})"></i>`;
+    const rows = [`<li>${swatch(ZERO_RGB)}keine Einwohner</li>`];
+    // a class may be skipped when breaks tie, so list the classes actually used
+    const bounds = [0, ...d.breaks, Infinity];
+    for (let i = 0; i < bounds.length - 1; i++) {
+      const lo = bounds[i], hi = bounds[i + 1];
+      const label = hi === Infinity ? `ab ${fmt.format(lo)}` : lo === 0 ? `unter ${fmt.format(hi)}` : `${fmt.format(lo)} – ${fmt.format(hi)}`;
+      rows.push(`<li>${swatch(REDS_RGB[classOf(lo === 0 ? 1e-9 : lo, d.breaks)])}${label}</li>`);
+    }
+    $("#legend-list").innerHTML = rows.join("");
   }
 
   function renderStats(d) {
@@ -274,8 +275,6 @@
     if (state.view === b.dataset.view) return;
     setOn("#view", b);
     state.view = b.dataset.view;
-    document.body.className = `mode-${state.view}`;
-    map.setStyle(STYLES[state.view]);
     map.easeTo({ ...CAMERA[state.view], duration: 900 });
     render();
   }));

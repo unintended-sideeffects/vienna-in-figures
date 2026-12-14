@@ -52,6 +52,29 @@ INSPIRE_FILES = {
     "raster": "pd_popreg_100m_7767c33f",
 }
 
+# Statistik Austria only serves the current year. Earlier releases of the same
+# INSPIRE downloads survive in the Internet Archive. The reference year of the
+# old CSV files is not inside the file; it is pinned here and checked in
+# main() against the Stadt Wien (MA 23) total for that year, which must match
+# exactly.
+WAYBACK = "https://web.archive.org/web/{ts}id_/{url}"
+OLD_INSPIRE = "http://www.statistik.at/gs-inspire/www/inspire2/download/daten/"
+ARCHIVED = {
+    "zsp": [
+        # (year, local file, wayback timestamp, original url)
+        (2016, "archive/zsp_20161115055152.zip", "20161115055152",
+         OLD_INSPIRE + "7767c34f-302c-11e3-beb4-0000c1ab0db6_formatCSV_epsg.zip"),
+        (2017, "archive/zsp_20181116134339.zip", "20181116134339",
+         OLD_INSPIRE + "7767c34f-302c-11e3-beb4-0000c1ab0db6_formatCSV_epsg.zip"),
+        (2019, "archive/zsp_2019.gml", "20191117143413",
+         "https://www.statistik.at/gs-inspire/www/inspire2/download/daten/pd_popreg_zsp_7767c34f-302c-11e3-beb4-0000c1ab0db6.gml"),
+    ],
+    "raster": [
+        (2019, "archive/raster_2019.gml", "20191117185226",
+         "https://www.statistik.at/gs-inspire/www/inspire2/download/daten/pd_popreg_100m_7767c33f-302c-11e3-beb4-0000c1ab0db6.gml"),
+    ],
+}
+
 SIMPLIFY_DEG = 0.00004  # ~3–4 m, invisible at city scale, shrinks files a lot
 COORD_DECIMALS = 5
 
@@ -104,7 +127,9 @@ def clean(geom):
 # ------------------------------------------------------------ INSPIRE parsing
 VALUE_RE = re.compile(r"<pd:StatisticalValue>(.*?)</pd:StatisticalValue>", re.S)
 NUM_RE = re.compile(r"<pd:value>(\d+)</pd:value>")
-SPATIAL_RE = re.compile(r'<pd:spatial xlink:href="[^"]*?(?:AreaStatisticalUnit|StatisticalGridCell)/(\w+)')
+# current files: .../AreaStatisticalUnit/90101010/2026-01-01
+# 2019 files:    ...#AT.0027....su.AreaStatisticalUnit.90101010.2019-01-01
+SPATIAL_RE = re.compile(r'<pd:spatial xlink:href="[^"]*?(?:AreaStatisticalUnit|StatisticalGridCell)[/.](\w+)')
 TYPE_RE = re.compile(r"<pd:type ")
 DATE_RE = re.compile(r"<base:versionId>(\d{4}-\d{2}-\d{2})</base:versionId>")
 
@@ -159,19 +184,39 @@ def build_zaehlbezirke(vienna_names: dict[str, str]):
     return {"type": "FeatureCollection", "years": years, "features": features}
 
 
+# ------------------------------------------------------- yearly snapshots
+def load_archived(kind: str) -> dict[int, dict[str, int]]:
+    """Archived Statistik Austria releases: {year: {unit id: population}}."""
+    out = {}
+    for year, rel, ts, url in ARCHIVED[kind]:
+        path = fetch(rel, WAYBACK.format(ts=ts, url=url))
+        if path.suffix == ".zip":
+            with zipfile.ZipFile(path) as z:
+                name = next(n for n in z.namelist() if n.endswith(".csv"))
+                rows = csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8"), delimiter=";")
+                out[year] = {r["NAME"]: int(r["WERT"]) for r in rows}
+        else:
+            _, out[year] = parse_inspire_totals(path)
+    return out
+
+
+def snapshots(kind: str) -> dict[int, dict[str, int]]:
+    """All available years for a Statistik Austria dataset, oldest first."""
+    data = load_archived(kind)
+    date, current = parse_inspire_totals(fetch_inspire(INSPIRE_FILES[kind]))
+    data[int(date[:4])] = current
+    return dict(sorted(data.items()))
+
+
 # --------------------------------------------------------------- Zählsprengel
 def build_zaehlsprengel(vienna_names: dict[str, str]):
-    date, totals = parse_inspire_totals(fetch_inspire(INSPIRE_FILES["zsp"]))
-    year = int(date[:4])
-    features, missing = [], 0
+    snaps = snapshots("zsp")
+    years = list(snaps)
+    features = []
     for f in json.loads(fetch("wien/zgeb.geojson", SOURCES["wien/zgeb.geojson"]).read_text())["features"]:
         p = f["properties"]
         zgeb = p["ZGEB"]  # e.g. "06020" = Bezirk 06, Zählbezirk 02, Zählgebiet 0
         zsp = f"9{zgeb[:2]}01{zgeb[2:]}"  # Statistik Austria: GKZ 906 01 + 020
-        n = totals.get(zsp)
-        if n is None:
-            missing += 1
-            n = 0
         features.append({
             "type": "Feature",
             "geometry": round_coords(clean(shape(f["geometry"]))),
@@ -180,14 +225,15 @@ def build_zaehlsprengel(vienna_names: dict[str, str]):
                 "name": vienna_names.get("9" + p["ZBEZ"], ""),
                 "bezirk": p["BEZNR"],
                 "area_km2": round(p["FLAECHE"] / 1e6, 5),
-                "pop": [n],
+                # a Zählsprengel without residents is not listed → 0
+                "pop": [snaps[y].get(zsp, 0) for y in years],
             },
         })
-    vienna_sum = sum(v for k, v in totals.items() if k.startswith("9"))
-    mapped = sum(f["properties"]["pop"][0] for f in features)
-    print(f"Zählsprengel: {len(features)} features, Stichtag {date}, "
-          f"{missing} without value, mapped {mapped:,} of {vienna_sum:,} Vienna residents")
-    return {"type": "FeatureCollection", "years": [year], "date": date, "features": features}
+    for i, y in enumerate(years):
+        vienna = sum(v for k, v in snaps[y].items() if k.startswith("9"))
+        mapped = sum(f["properties"]["pop"][i] for f in features)
+        print(f"Zählsprengel {y}: mapped {mapped:,} of {vienna:,} Vienna residents")
+    return {"type": "FeatureCollection", "years": years, "features": features}
 
 
 # ------------------------------------------------------------------- Raster
@@ -195,7 +241,8 @@ CELL_RE = re.compile(r"N(\d+)E(\d+)")
 
 
 def build_raster(city):
-    date, totals = parse_inspire_totals(fetch_inspire(INSPIRE_FILES["raster"]))
+    snaps = snapshots("raster")
+    years = list(snaps)
     to3035 = Transformer.from_crs(4326, 3035, always_xy=True)
     to4326 = Transformer.from_crs(3035, 4326, always_xy=True)
     # project the city polygon to LAEA (the grid's CRS) for exact cell tests
@@ -203,10 +250,15 @@ def build_raster(city):
     minx, miny, maxx, maxy = city3035.bounds
     pcity = prep(city3035)
 
+    # cell ids differ in prefix between releases; key by the lower-left corner
+    pop: dict[tuple[int, int], list[int]] = defaultdict(lambda: [0] * len(years))
+    for i, y in enumerate(years):
+        for cid, n in snaps[y].items():
+            m = CELL_RE.search(cid)
+            pop[(int(m.group(2)), int(m.group(1)))][i] = n  # (east, north) in metres
+
     cells = []
-    for cid, n in totals.items():
-        m = CELL_RE.search(cid)
-        north, east = int(m.group(1)), int(m.group(2))  # lower-left corner, metres
+    for (east, north), series in pop.items():
         if not (minx - 100 <= east <= maxx and miny - 100 <= north <= maxy):
             continue
         cell = box(east, north, east + 100, north + 100)
@@ -216,10 +268,11 @@ def build_raster(city):
         if not city3035.contains(cell.centroid):
             continue
         lon, lat = to4326.transform(east + 50, north + 50)
-        cells.append([round(lon, 6), round(lat, 6), n])
-    total = sum(c[2] for c in cells)
-    print(f"Raster 100m: {len(cells)} populated cells in Vienna, {total:,} residents, Stichtag {date}")
-    return {"date": date, "year": int(date[:4]), "cell_m": 100, "cells": cells}
+        cells.append([round(lon, 6), round(lat, 6), *series])
+    for i, y in enumerate(years):
+        populated = sum(1 for c in cells if c[2 + i] > 0)
+        print(f"Raster 100m {y}: {populated} populated cells, {sum(c[2 + i] for c in cells):,} residents")
+    return {"years": years, "cell_m": 100, "cells": cells}
 
 
 # --------------------------------------------------------------------- main
@@ -230,11 +283,21 @@ def main():
             names[r["SUB_DISTRICT_CODE_VIE"]] = r["NAME_VIE"]
 
     bez = json.loads(fetch("wien/bez.geojson", SOURCES["wien/bez.geojson"]).read_text())
-    bez_shapes = [shape(f["geometry"]) for f in bez["features"]]
-    city = unary_union(bez_shapes)
+    city = unary_union([shape(f["geometry"]) for f in bez["features"]])
 
-    write_json("zaehlbezirke.json", build_zaehlbezirke(names))
-    write_json("zaehlsprengel.json", build_zaehlsprengel(names))
+    zbez = build_zaehlbezirke(names)
+    zsp = build_zaehlsprengel(names)
+
+    # The archived files carry no reference date: check each year against the
+    # independent Stadt Wien series. Totals must match exactly.
+    mzbez = {y: sum(f["properties"]["pop"][i] for f in zbez["features"]) for i, y in enumerate(zbez["years"])}
+    for i, y in enumerate(zsp["years"]):
+        total = sum(f["properties"]["pop"][i] for f in zsp["features"])
+        assert total == mzbez[y], f"Zählsprengel {y}: {total} != Stadt Wien {mzbez[y]}"
+    print("Zählsprengel totals match the Stadt Wien series for every year")
+
+    write_json("zaehlbezirke.json", zbez)
+    write_json("zaehlsprengel.json", zsp)
     write_json("raster100m.json", build_raster(city))
     write_json("bezirke.json", {
         "type": "FeatureCollection",

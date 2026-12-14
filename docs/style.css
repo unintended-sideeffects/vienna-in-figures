@@ -1,19 +1,11 @@
 :root {
-  --surface: #191919;
-  --panel: rgba(25, 25, 25, 0.88);
-  --ink: #f2f2f2;
-  --ink-2: #b3b3b3;
-  --line: rgba(255, 255, 255, 0.12);
-  --accent: #6aabf1;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-body.mode-2d {
-  --surface: #ffffff;
-  --panel: rgba(255, 255, 255, 0.92);
+  --surface: #fafaf8;
+  --panel: rgba(255, 255, 255, 0.93);
   --ink: #1a1a1a;
   --ink-2: #5c5c5c;
   --line: rgba(0, 0, 0, 0.12);
-  --accent: #1b64be;
+  --accent: #c3161b;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -42,11 +34,9 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--i
 .seg button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .seg button:focus-visible, #play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.ramp { height: 10px; border-radius: 4px; }
-.ticks { position: relative; height: 16px; margin-top: 4px; font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.ticks span:first-child { transform: none; }
-.ticks span:last-child { transform: translateX(-100%); }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(6, auto); grid-auto-flow: column; gap: 3px 10px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.legend li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.legend i { width: 14px; height: 14px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
 
 #stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #stats .tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
