@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vienna in Figures – Bevölkerungsdichte in 3D</title>
+  <meta name="description" content="Interaktive 3D-Karte der Wiener Bevölkerungsdichte nach Zählbezirken, Zählsprengeln und 100-m-Raster, 2008–2026." />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/deck.gl@9.1.14/dist.min.js"></script>
+</head>
+<body class="mode-3d">
+  <div id="map"></div>
+
+  <aside id="panel">
+    <header>
+      <h1>Vienna in Figures</h1>
+      <p class="sub">Bevölkerungsdichte, Einwohner pro km²</p>
+    </header>
+
+    <section>
+      <h2>Gliederung</h2>
+      <div class="seg" id="level">
+        <button data-level="zaehlbezirke" class="on">Zählbezirke<small>250 · 2008–2026</small></button>
+        <button data-level="zaehlsprengel">Zählsprengel<small>1.368 · 2026</small></button>
+        <button data-level="raster">100-m-Raster<small>18.030 · 2026</small></button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Ansicht</h2>
+      <div class="seg" id="view">
+        <button data-view="3d" class="on">3D-Säulen</button>
+        <button data-view="2d">Klassische Karte</button>
+      </div>
+    </section>
+
+    <section id="legend">
+      <h2>Einwohner pro km²</h2>
+      <div class="ramp" id="ramp"></div>
+      <div class="ticks" id="ticks"></div>
+    </section>
+
+    <section id="stats"></section>
+
+    <details id="table-wrap">
+      <summary>Tabelle der dichtesten Gebiete</summary>
+      <table id="table"><thead></thead><tbody></tbody></table>
+    </details>
+
+    <footer>
+      Daten: <a href="https://www.data.gv.at/katalog/datasets/9ecf5866-dbe8-4cb2-b156-5097c7eec01f" target="_blank" rel="noopener">Stadt Wien – data.wien.gv.at</a>,
+      <a href="https://www.statistik.at/gs-inspire/www/inspire2/download/download-service.xml" target="_blank" rel="noopener">Statistik Austria (INSPIRE)</a>,
+      jeweils <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>.
+      Hauptwohnsitze, Stichtag 1. Jänner.
+    </footer>
+  </aside>
+
+  <div id="timeline">
+    <button id="play" aria-label="Abspielen">▶</button>
+    <input id="year" type="range" min="0" max="0" step="1" value="0" aria-label="Jahr" />
+    <output id="year-label">2026</output>
+    <span id="year-note"></span>
+  </div>
+
+  <div id="tooltip" role="tooltip"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

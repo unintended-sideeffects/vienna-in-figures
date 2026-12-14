@@ -1,0 +1,99 @@
+:root {
+  --surface: #191919;
+  --panel: rgba(25, 25, 25, 0.88);
+  --ink: #f2f2f2;
+  --ink-2: #b3b3b3;
+  --line: rgba(255, 255, 255, 0.12);
+  --accent: #6aabf1;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+body.mode-2d {
+  --surface: #ffffff;
+  --panel: rgba(255, 255, 255, 0.92);
+  --ink: #1a1a1a;
+  --ink-2: #5c5c5c;
+  --line: rgba(0, 0, 0, 0.12);
+  --accent: #1b64be;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--surface); color: var(--ink); }
+#map { position: absolute; inset: 0; }
+#panel, #timeline { z-index: 5; }
+
+#panel {
+  position: absolute; top: 16px; left: 16px; width: 300px;
+  max-height: calc(100% - 110px); overflow-y: auto;
+  background: var(--panel); backdrop-filter: blur(8px);
+  border: 1px solid var(--line); border-radius: 12px;
+  padding: 16px; font-size: 13px; line-height: 1.4;
+}
+#panel h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+#panel .sub { margin: 2px 0 0; color: var(--ink-2); }
+#panel h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); }
+#panel section { margin-top: 16px; }
+
+.seg { display: flex; gap: 4px; }
+.seg button {
+  flex: 1; padding: 6px 4px; border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
+}
+.seg button small { display: block; font-size: 10px; color: var(--ink-2); }
+.seg button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.seg button:focus-visible, #play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.ramp { height: 10px; border-radius: 4px; }
+.ticks { position: relative; height: 16px; margin-top: 4px; font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.ticks span:first-child { transform: none; }
+.ticks span:last-child { transform: translateX(-100%); }
+
+#stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#stats .tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+#stats .tile b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+#stats .tile span { color: var(--ink-2); font-size: 11px; }
+
+details { margin-top: 16px; }
+summary { cursor: pointer; color: var(--ink-2); }
+table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--ink-2); font-weight: 600; }
+
+footer { margin-top: 16px; font-size: 11px; color: var(--ink-2); }
+footer a { color: inherit; }
+
+#timeline {
+  position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%);
+  width: min(640px, calc(100% - 32px));
+  display: flex; align-items: center; gap: 12px;
+  background: var(--panel); backdrop-filter: blur(8px);
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
+}
+#timeline.disabled #year, #timeline.disabled #play { opacity: 0.35; pointer-events: none; }
+#play {
+  width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line);
+  background: transparent; color: var(--ink); cursor: pointer; font-size: 12px;
+}
+#year { flex: 1; accent-color: var(--accent); }
+#year-label { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 48px; }
+#year-note { font-size: 11px; color: var(--ink-2); max-width: 130px; }
+
+#tooltip {
+  position: absolute; pointer-events: none; display: none; z-index: 10;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); max-width: 260px;
+}
+#tooltip b { font-size: 13px; }
+#tooltip .num { font-variant-numeric: tabular-nums; }
+#tooltip .muted { color: var(--ink-2); }
+
+.maplibregl-ctrl-attrib { font-size: 10px; }
+
+@media (max-width: 700px) {
+  #panel { width: auto; right: 16px; max-height: 42%; padding: 12px; }
+  #panel section { margin-top: 10px; }
+  #stats, details, footer { display: none; }
+  #year-note { display: none; }
+}
