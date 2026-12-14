@@ -17,6 +17,7 @@
                 "#f6553c", "#e32f27", "#c3161b", "#9e0d14", "#67000d"];
 
   const LEVELS = {
+    bezirke: { file: "data/bezirke.json", label: "Bezirk", height: 3000 },
     zaehlbezirke: { file: "data/zaehlbezirke.json", label: "Zählbezirk", height: 3000 },
     zaehlsprengel: { file: "data/zaehlsprengel.json", label: "Zählsprengel", height: 3000 },
     raster: { file: "data/raster100m.json", label: "100-m-Rasterzelle", height: 2200 },
@@ -58,7 +59,7 @@
     const vmax = niceRound(q(0.99), Math.ceil);
     // class breaks at the deciles of all populated areas over all years
     const breaks = [...new Set(Array.from({ length: REDS.length - 1 }, (_, i) => niceRound(q((i + 1) / REDS.length))))];
-    return (cache[level] = { items, years, vmax, breaks });
+    return (cache[level] = { items, years, vmax, breaks, dates: raw.dates });
   }
 
   // round to two significant digits so legend labels stay short
@@ -109,7 +110,9 @@
     const layers = [];
     if (state.level === "raster") {
       layers.push(new deck.ColumnLayer({
-        id: "raster",
+        // a new id per view: changing `extruded` in place wipes the colour
+        // attribute during the transition (map turns white), a fresh layer does not
+        id: `raster-${state.view}`,
         data: d.items,
         diskResolution: 4,
         angle: 45,
@@ -130,7 +133,7 @@
       }));
     } else {
       layers.push(new deck.GeoJsonLayer({
-        id: state.level,
+        id: `${state.level}-${state.view}`,
         data: d.items.map((it) => ({ type: "Feature", geometry: it.geometry, properties: it })),
         extruded: is3d,
         wireframe: false,
@@ -183,9 +186,28 @@
     slider.value = single ? 1 : state.yearIdx;
     yearLabel.textContent = d.years[state.yearIdx];
     $("#timeline").classList.toggle("disabled", single);
-    // uneven gaps between years (e.g. 2016, 2017, 2019, 2026) are named outright
-    yearNote.textContent = single ? "Nur ein Stichtag verfügbar."
-      : d.years.length <= 8 ? `Verfügbar: ${d.years.join(" · ")}` : `${d.years[0]}–${d.years.at(-1)}, jährlich`;
+    yearNote.textContent = yearsNote(d);
+  }
+
+  function yearsNote(d) {
+    const ys = d.years;
+    if (ys.length < 2) return "Nur ein Stichtag verfügbar.";
+    // first index from which every following year is present
+    let k = ys.length - 1;
+    while (k > 0 && ys[k] - ys[k - 1] === 1) k--;
+    // census dates (not 1 January) still belong to the irregular part
+    if (d.dates) while (k < ys.length && !d.dates[k].endsWith("-01-01")) k++;
+    if (k === 0) return `${ys[0]}–${ys.at(-1)}, jährlich`;
+    if (ys.length <= 8) return `Verfügbar: ${ys.join(" · ")}`; // uneven gaps named outright
+    return `${ys[0]}–${ys[k - 1]} Volkszählungen, ab ${ys[k]} jährlich`;
+  }
+
+  // "Volkszählung 7.3.1923" for census dates, plain year for 1 January
+  function refLabel(d, yi) {
+    const date = d.dates && d.dates[yi];
+    if (!date || date.endsWith("-01-01")) return `${d.years[yi]}`;
+    const [y, m, day] = date.split("-").map(Number);
+    return `Volkszählung ${day}.${m}.${y}`;
   }
 
   function renderLegend(d) {
@@ -229,6 +251,7 @@
 
   function label(it) {
     if (state.level === "raster") return it.name;
+    if (state.level === "bezirke") return `${it.bezirk}. ${it.name}`;
     const b = `${it.bezirk}. Bez.`;
     return state.level === "zaehlsprengel" ? `${it.id} · ${it.name || b}` : `${it.name} (${b})`;
   }
@@ -249,7 +272,7 @@
           : "";
       }
       tip.innerHTML = `
-        <b>${label(it)}</b><div class="muted">${LEVELS[state.level].label} · ${d.years[yi]}</div>
+        <b>${label(it)}</b><div class="muted">${LEVELS[state.level].label} · ${refLabel(d, yi)}</div>
         <div><span class="num">${fmt.format(Math.round(it.density[yi]))}</span> Einw./km²</div>
         <div><span class="num">${fmt.format(it.pop[yi])}</span> Einwohner auf <span class="num">${fmt1.format(it.area)}</span> km²</div>
         ${extra}`;
@@ -304,7 +327,7 @@
       if (state.yearIdx >= d.years.length - 1) return stop();
       state.yearIdx += 1;
       render();
-    }, 900);
+    }, d.years.length > 20 ? 550 : 900);
   });
 
   // boot

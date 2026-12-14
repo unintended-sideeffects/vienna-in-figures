@@ -41,6 +41,8 @@ WFS = (
 )
 SOURCES = {
     "wien/pop_zbez.csv": "https://www.wien.gv.at/gogv/l9ogdviezbzpopsexagr3stknatgeo22008f",
+    # MA 23: "Bevölkerung nach Geschlecht seit 1869 – Bezirke Wien" (today's district boundaries)
+    "wien/pop_bez_1869.csv": "https://www.wien.gv.at/data/ogd/ma23/vie-bez-pop-sex-stk-1869f.csv",
     "wien/names_zbez.csv": "https://www.wien.gv.at/gogv/l9ogdnamenzbez",
     "wien/zbez.geojson": WFS.format(layer="ZAEHLBEZIRKOGD"),
     "wien/zgeb.geojson": WFS.format(layer="ZAEHLGEBIETOGD"),
@@ -148,6 +150,43 @@ def parse_inspire_totals(gml: Path) -> tuple[str, dict[str, int]]:
             continue
         totals[SPATIAL_RE.search(block).group(1)] = int(NUM_RE.search(block).group(1))
     return date, totals
+
+
+# ------------------------------------------------------------------ Bezirke
+def build_bezirke(bez):
+    """23 districts, 1869–2026: census years until 2001, then every 1 January."""
+    rows = list(csv.reader(fetch("wien/pop_bez_1869.csv", SOURCES["wien/pop_bez_1869.csv"]).open(encoding="utf-8"), delimiter=";"))
+    header = rows[1]
+    idx = {k: header.index(k) for k in ("DISTRICT_CODE", "REF_YEAR", "REF_DATE", "POP_TOTAL")}
+    pop: dict[int, dict[int, int]] = defaultdict(dict)
+    dates: dict[int, str] = {}
+    for r in rows[2:]:
+        if not r or not r[0]:
+            continue
+        year = int(r[idx["REF_YEAR"]])
+        pop[int(r[idx["DISTRICT_CODE"]][1:3])][year] = int(r[idx["POP_TOTAL"]])
+        d = r[idx["REF_DATE"]]
+        dates[year] = f"{d[:4]}-{d[4:6]}-{d[6:]}"
+    years = sorted(dates)
+    features = []
+    for f in bez["features"]:
+        p = f["properties"]
+        series = pop[p["BEZNR"]]
+        assert len(series) == len(years), f"Bezirk {p['BEZNR']} misses years"
+        features.append({
+            "type": "Feature",
+            "geometry": round_coords(clean(shape(f["geometry"]))),
+            "properties": {
+                "id": p["BEZ"],
+                "name": p["NAMEK"],
+                "bezirk": p["BEZNR"],
+                "area_km2": round(p["FLAECHE"] / 1e6, 4),
+                "pop": [series[y] for y in years],
+            },
+        })
+    features.sort(key=lambda f: f["properties"]["bezirk"])
+    print(f"Bezirke: {len(features)} features, {len(years)} reference dates {years[0]}–{years[-1]}")
+    return {"type": "FeatureCollection", "years": years, "dates": [dates[y] for y in years], "features": features}
 
 
 # --------------------------------------------------------------- Zählbezirke
@@ -285,6 +324,7 @@ def main():
     bez = json.loads(fetch("wien/bez.geojson", SOURCES["wien/bez.geojson"]).read_text())
     city = unary_union([shape(f["geometry"]) for f in bez["features"]])
 
+    bezirke = build_bezirke(bez)
     zbez = build_zaehlbezirke(names)
     zsp = build_zaehlsprengel(names)
 
@@ -295,19 +335,17 @@ def main():
         total = sum(f["properties"]["pop"][i] for f in zsp["features"])
         assert total == mzbez[y], f"Zählsprengel {y}: {total} != Stadt Wien {mzbez[y]}"
     print("Zählsprengel totals match the Stadt Wien series for every year")
+    # districts include the 'nicht zuordenbar' residents the Zählbezirk map leaves out
+    unassigned = {y: t - mzbez[y] for y, t in
+                  ((y, sum(f["properties"]["pop"][i] for f in bezirke["features"])) for i, y in enumerate(bezirke["years"]))
+                  if y in mzbez}
+    assert all(0 <= v < 2000 for v in unassigned.values()), unassigned
+    print(f"Bezirke vs. Zählbezirke: difference = 'nicht zuordenbar' only (max {max(unassigned.values())})")
 
     write_json("zaehlbezirke.json", zbez)
     write_json("zaehlsprengel.json", zsp)
     write_json("raster100m.json", build_raster(city))
-    write_json("bezirke.json", {
-        "type": "FeatureCollection",
-        "features": [
-            {"type": "Feature", "geometry": round_coords(clean(shape(f["geometry"]))),
-             "properties": {"bezirk": f["properties"]["BEZNR"], "name": f["properties"]["NAMEK"]}}
-            for f in bez["features"]
-        ],
-    })
-
+    write_json("bezirke.json", bezirke)
 
 if __name__ == "__main__":
     main()

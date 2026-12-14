@@ -10,11 +10,12 @@ Interaktive 3D-Karte der Wiener Bevölkerungsdichte: Säulen wachsen aus der Sta
 
 | Ebene | Einheiten | Jahre (Stichtag 1.1.) | Quelle |
 |---|---|---|---|
+| Bezirke | 23 | 1869–2001 Volkszählungen (Stichtag laut Zählung), ab 2002 jährlich | Stadt Wien (MA 23): [*Bevölkerung nach Geschlecht seit 1869 – Bezirke Wien*](https://www.wien.gv.at/data/ogd/ma23/vie-bez-pop-sex-stk-1869f.csv), auf heutige Bezirksgrenzen gerechnet |
 | Zählbezirke | 250 | 2008–2026, jährlich | Stadt Wien (MA 23): *Bevölkerung nach Nationalität seit 2008 – Zählbezirke Wien* |
 | Zählsprengel (Wiener Zählgebiete) | 1.368 | 2016, 2017, 2019, 2026 | Statistik Austria, INSPIRE *Bevölkerung nach Zählsprengel* |
 | 100-m-Raster | 18.030 bewohnte Zellen | 2019, 2026 | Statistik Austria, INSPIRE *Bevölkerung nach 100m ETRS-LAEA Raster* |
 
-Grenzen: WFS der Stadt Wien (`ZAEHLBEZIRKOGD`, `ZAEHLGEBIETOGD`, `BEZIRKSGRENZEOGD`). Alle Daten stehen unter CC BY 4.0. Gezählt werden Hauptwohnsitze zum Stichtag 1. Jänner.
+Grenzen: WFS der Stadt Wien (`ZAEHLBEZIRKOGD`, `ZAEHLGEBIETOGD`, `BEZIRKSGRENZEOGD`). Alle Daten stehen unter CC BY 4.0. Gezählt werden Hauptwohnsitze zum Stichtag 1. Jänner; bei den Bezirken vor 2002 die Wohnbevölkerung der Volkszählungen.
 
 ### Woher die älteren Jahrgänge kommen
 
